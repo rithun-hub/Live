@@ -112,11 +112,15 @@ const startServer = async () => {
   }
 
   server.listen(ENV.PORT, () => {
+    const dbProvider =
+      ENV.DATABASE_URL.startsWith('postgres://') || ENV.DATABASE_URL.startsWith('postgresql://')
+        ? 'PostgreSQL'
+        : 'SQLite';
     console.log(`\n======================================================`);
     console.log(`  LIVE Server is active`);
     console.log(`  Port: http://localhost:${ENV.PORT}`);
     console.log(`  Client Allowed: ${ENV.CLIENT_URL}`);
-    console.log(`  Database: ${ENV.DATABASE_URL}`);
+    console.log(`  Database Provider: ${dbProvider}`);
     console.log(`  Environment: ${ENV.NODE_ENV}`);
     console.log(`======================================================\n`);
   });

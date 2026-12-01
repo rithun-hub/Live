@@ -3,6 +3,14 @@ import path from 'path';
 import { prisma } from './prisma';
 import { ENV } from './env';
 
+const sanitizeError = (err: unknown): string => {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw
+    .replace(/(postgres(?:ql)?:\/\/)([^:\s]+):([^@\s]+)@/gi, '$1[REDACTED]:[REDACTED]@')
+    .split(ENV.DATABASE_URL)
+    .join('[REDACTED_DATABASE_URL]');
+};
+
 /**
  * Initializes and synchronizes database schema before Express server accepts incoming requests.
  * - Does not depend on Render Shell
@@ -38,8 +46,8 @@ export async function initDatabase(): Promise<void> {
     });
     console.log('[DATABASE] ✓ Schema synchronized successfully.');
   } catch (error) {
-    console.error('[DATABASE] ✗ Failed to synchronize database schema:', error);
-    throw error;
+    console.error('[DATABASE] ✗ Failed to synchronize database schema:', sanitizeError(error));
+    throw new Error(`Schema synchronization failed: ${sanitizeError(error)}`);
   }
 
   // 2. Verify database connection and that core tables exist
@@ -48,8 +56,8 @@ export async function initDatabase(): Promise<void> {
     const userCount = await prisma.user.count();
     console.log(`[DATABASE] ✓ Database connected. Current registered users: ${userCount}`);
   } catch (error) {
-    console.error('[DATABASE] ✗ Database connectivity verification failed:', error);
-    throw error;
+    console.error('[DATABASE] ✗ Database connectivity verification failed:', sanitizeError(error));
+    throw new Error(`Database connectivity check failed: ${sanitizeError(error)}`);
   }
 
   console.log('[DATABASE] ==========================================\n');
