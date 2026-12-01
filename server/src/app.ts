@@ -4,6 +4,7 @@ import cors from 'cors';
 import path from 'path';
 import { Server as SocketIOServer } from 'socket.io';
 import { ENV } from './config/env';
+import { initDatabase } from './config/initDb';
 import apiRoutes from './routes';
 import { errorHandler } from './middleware/errorHandler';
 import { setupSignaling } from './sockets/signaling';
@@ -102,7 +103,14 @@ app.get('/health', (req, res) => {
 app.use(errorHandler);
 
 // Start server when executed directly as entrypoint
-if (require.main === module) {
+const startServer = async () => {
+  try {
+    await initDatabase();
+  } catch (error) {
+    console.error('CRITICAL: Server initialization aborted due to database startup failure:', error);
+    process.exit(1);
+  }
+
   server.listen(ENV.PORT, () => {
     console.log(`\n======================================================`);
     console.log(`  LIVE Server is active`);
@@ -112,6 +120,10 @@ if (require.main === module) {
     console.log(`  Environment: ${ENV.NODE_ENV}`);
     console.log(`======================================================\n`);
   });
+};
+
+if (require.main === module) {
+  startServer();
 }
 
 export { app, server, io };

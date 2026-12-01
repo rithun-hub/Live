@@ -5,12 +5,14 @@
   "main": "dist/app.js",
   "scripts": {
     "dev": "nodemon --watch src -e ts,json --exec ts-node src/app.ts",
-    "build": "tsc",
+    "build": "node scripts/prisma-generate.js && tsc",
     "start": "node dist/app.js",
-    "prisma:generate": "prisma generate",
+    "prisma:generate": "node scripts/prisma-generate.js",
     "prisma:push": "prisma db push",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
+    "create-admin": "ts-node src/prisma/create-admin.ts",
+    "create-admin:prod": "node dist/prisma/create-admin.js",
     "seed": "ts-node src/prisma/seed.ts",
     "test": "ts-node src/tests/test-api.ts"
   },
