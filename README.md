@@ -50,19 +50,6 @@ LIVE is a production-oriented, full-stack video streaming and real-time communic
    - Broadcast video management and upload tool.
    - Comment moderation queue for resolving or deleting reported comments.
    - Download audit and security login logs.
-
----
-
-## Seed Accounts (Ready for Testing)
-
-| Role | Email | Password | Daily Limit | Permissions |
-|---|---|---|---|---|
-| **Administrator** | `admin@live.tv` | `LiveAdmin123!` | 50 / day | Full platform management, uploads, moderation |
-| **Creator** | `creator@live.tv` | `LiveCreator123!` | 25 / day | Broadcast uploads, studio management |
-| **Standard User** | `user@live.tv` | `LiveUser123!` | 10 / day | Streaming, downloads, meetings, comments |
-
-*Note: A quick-fill button for each demo account is available directly on the login screen.*
-
 ---
 
 ## Project Structure
