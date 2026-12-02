@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 export const registerSchema = z.object({
-  email: z.string().email('Please provide a valid email address'),
+  email: z.string().trim().email('Please provide a valid email address'),
   username: z
     .string()
+    .trim()
     .min(3, 'Username must be at least 3 characters')
     .max(30, 'Username cannot exceed 30 characters')
     .regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, underscores, and dashes'),
@@ -13,32 +14,21 @@ export const registerSchema = z.object({
     .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
     .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
     .regex(/[0-9]/, 'Password must contain at least one number'),
-  displayName: z.string().min(2, 'Display name must be at least 2 characters').max(50),
+  displayName: z.string().trim().min(2, 'Display name must be at least 2 characters').max(50),
 });
 
 export const loginSchema = z.object({
-  emailOrUsername: z.string().min(1, 'Email or username is required'),
+  emailOrUsername: z.string().trim().min(1, 'Email or username is required'),
   password: z.string().min(1, 'Password is required'),
 });
 
-export const verifyOtpSchema = z.object({
-  email: z.string().email(),
-  otp: z.string().length(6, 'OTP must be 6 digits'),
-  purpose: z.enum(['REGISTRATION', 'LOGIN_NEW_DEVICE', 'PASSWORD_RESET']),
-});
-
-export const resendOtpSchema = z.object({
-  email: z.string().email(),
-  purpose: z.enum(['REGISTRATION', 'LOGIN_NEW_DEVICE', 'PASSWORD_RESET']),
-});
-
 export const forgotPasswordSchema = z.object({
-  email: z.string().email('Please provide a valid email address'),
+  email: z.string().trim().email('Please provide a valid email address'),
 });
 
 export const resetPasswordSchema = z.object({
-  email: z.string().email(),
-  otp: z.string().length(6),
+  email: z.string().trim().email('Please provide a valid email address'),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Recovery code must be 6 digits'),
   newPassword: z
     .string()
     .min(8, 'Password must be at least 8 characters')

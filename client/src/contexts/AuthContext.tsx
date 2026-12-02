@@ -10,8 +10,8 @@ interface AuthContextType {
   isCreator: boolean;
   login: (credentials: { emailOrUsername: string; password: string }) => Promise<any>;
   register: (data: { email: string; username: string; password: string; displayName: string }) => Promise<any>;
-  verifyOtp: (data: { email: string; otp: string; purpose: string }) => Promise<any>;
-  resendOtp: (email: string, purpose: string) => Promise<any>;
+  forgotPassword: (email: string) => Promise<any>;
+  resetPassword: (data: { email: string; otp: string; newPassword: string }) => Promise<any>;
   logout: () => Promise<void>;
   updateUser: (updatedUser: Partial<User>) => void;
   refreshProfile: () => Promise<void>;
@@ -55,7 +55,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (credentials: { emailOrUsername: string; password: string }) => {
     const data = await api.post('/auth/login', credentials);
-    if (!data.requiresOtp && data.accessToken) {
+    if (data.accessToken) {
       localStorage.setItem('live_access_token', data.accessToken);
       localStorage.setItem('live_refresh_token', data.refreshToken);
       setUser(data.user);
@@ -72,18 +72,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return api.post('/auth/register', userData);
   };
 
-  const verifyOtp = async (data: { email: string; otp: string; purpose: string }) => {
-    const res = await api.post('/auth/verify-otp', data);
-    if (res.accessToken) {
-      localStorage.setItem('live_access_token', res.accessToken);
-      localStorage.setItem('live_refresh_token', res.refreshToken);
-      setUser(res.user);
-    }
-    return res;
+  const forgotPassword = async (email: string) => {
+    return api.post('/auth/forgot-password', { email });
   };
 
-  const resendOtp = async (email: string, purpose: string) => {
-    return api.post('/auth/resend-otp', { email, purpose });
+  const resetPassword = async (data: { email: string; otp: string; newPassword: string }) => {
+    return api.post('/auth/reset-password', data);
   };
 
   const logout = async () => {
@@ -122,8 +116,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isCreator,
         login,
         register,
-        verifyOtp,
-        resendOtp,
+        forgotPassword,
+        resetPassword,
         logout,
         updateUser,
         refreshProfile,

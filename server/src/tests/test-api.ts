@@ -31,32 +31,15 @@ async function runIntegrationTests() {
     const videosData = (await videosRes.json()) as any;
     assert(videosRes.status === 200 && Array.isArray(videosData.videos) && videosData.videos.length > 0, `Video listing returns seeded broadcasts (${videosData.videos?.length} found)`);
 
-    // 3. User Login test (Admin) - Untrusted Device triggers OTP
+    // 3. User Login test (Admin) - Direct password authentication without OTP
     const adminLoginRes = await fetch(`${BASE}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ emailOrUsername: 'admin@live.tv', password: 'LiveAdmin123!' }),
     });
     const adminData = (await adminLoginRes.json()) as any;
-    let adminToken = adminData.accessToken;
-
-    if (adminData.requiresOtp && adminData.devOtp) {
-      assert(adminData.requiresOtp === true && !!adminData.devOtp, 'New untrusted device detected: Server initiates OTP challenge');
-      const verifyRes = await fetch(`${BASE}/api/v1/auth/verify-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: adminData.email,
-          otp: adminData.devOtp,
-          purpose: adminData.purpose,
-        }),
-      });
-      const verifyData = (await verifyRes.json()) as any;
-      adminToken = verifyData.accessToken;
-      assert(verifyRes.status === 200 && !!adminToken, 'Admin OTP verification succeeds and device is trusted with JWT session');
-    } else {
-      assert(adminLoginRes.status === 200 && !!adminToken, 'Admin login succeeds and issues JWT access token');
-    }
+    const adminToken = adminData.accessToken;
+    assert(adminLoginRes.status === 200 && !!adminToken && !adminData.requiresOtp, 'Admin direct login succeeds and issues JWT access token without OTP');
 
     // 4. Standard User Login test
     const userLoginRes = await fetch(`${BASE}/api/v1/auth/login`, {
@@ -65,24 +48,8 @@ async function runIntegrationTests() {
       body: JSON.stringify({ emailOrUsername: 'user@live.tv', password: 'LiveUser123!' }),
     });
     const userData = (await userLoginRes.json()) as any;
-    let userToken = userData.accessToken;
-
-    if (userData.requiresOtp && userData.devOtp) {
-      const verifyRes = await fetch(`${BASE}/api/v1/auth/verify-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: userData.email,
-          otp: userData.devOtp,
-          purpose: userData.purpose,
-        }),
-      });
-      const verifyData = (await verifyRes.json()) as any;
-      userToken = verifyData.accessToken;
-      assert(verifyRes.status === 200 && !!userToken, 'Standard user OTP verification succeeds and authenticates');
-    } else {
-      assert(userLoginRes.status === 200 && !!userToken, 'Standard user login succeeds');
-    }
+    const userToken = userData.accessToken;
+    assert(userLoginRes.status === 200 && !!userToken && !userData.requiresOtp, 'Standard user direct login succeeds without OTP');
 
     // 5. Video detail by slug
     const firstVideo = videosData.videos[0];

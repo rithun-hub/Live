@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { ENV } from '../config/env';
 
@@ -10,12 +11,14 @@ export interface TokenPayload {
 
 export function generateAccessToken(payload: TokenPayload): string {
   return jwt.sign(payload, ENV.JWT_ACCESS_SECRET, {
+    jwtid: crypto.randomUUID(),
     expiresIn: (ENV.JWT_ACCESS_EXPIRY || '15m') as any,
   });
 }
 
 export function generateRefreshToken(payload: TokenPayload): string {
   return jwt.sign(payload, ENV.JWT_REFRESH_SECRET, {
+    jwtid: crypto.randomUUID(),
     expiresIn: (ENV.JWT_REFRESH_EXPIRY || '7d') as any,
   });
 }

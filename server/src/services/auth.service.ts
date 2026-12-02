@@ -10,6 +10,12 @@ import { generateOTPCode, hashOTP, verifyOTPHash, sendOTPEmail } from '../utils/
 import { DeviceInfo, calculateISTTheme } from '../utils/geo';
 import { ENV } from '../config/env';
 
+function createAuthError(message: string, statusCode: number): Error & { statusCode: number } {
+  const err = new Error(message) as Error & { statusCode: number };
+  err.statusCode = statusCode;
+  return err;
+}
+
 export class AuthService {
   async register(
     data: {
@@ -20,14 +26,18 @@ export class AuthService {
     },
     deviceInfo: DeviceInfo
   ) {
-    const existingEmail = await prisma.user.findUnique({ where: { email: data.email } });
+    const normalizedEmail = data.email.toLowerCase().trim();
+    const normalizedUsername = data.username.trim();
+    const trimmedDisplayName = data.displayName.trim();
+
+    const existingEmail = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingEmail) {
-      throw new Error('An account with this email already exists.');
+      throw createAuthError('An account with this email already exists.', 409);
     }
 
-    const existingUsername = await prisma.user.findUnique({ where: { username: data.username } });
+    const existingUsername = await prisma.user.findUnique({ where: { username: normalizedUsername } });
     if (existingUsername) {
-      throw new Error('This username is already taken. Please choose another.');
+      throw createAuthError('This username is already taken. Please choose another.', 409);
     }
 
     const passwordHash = await hashPassword(data.password);
@@ -37,13 +47,14 @@ export class AuthService {
 
     const user = await prisma.user.create({
       data: {
-        email: data.email,
-        username: data.username,
+        email: normalizedEmail,
+        username: normalizedUsername,
         passwordHash,
-        isEmailVerified: false,
+        role: 'USER',
+        isEmailVerified: true,
         profile: {
           create: {
-            displayName: data.displayName,
+            displayName: trimmedDisplayName,
           },
         },
         preference: {
@@ -61,33 +72,18 @@ export class AuthService {
           },
         },
       },
-    });
-
-    // Generate Registration OTP
-    const rawOtp = generateOTPCode();
-    const otpHash = hashOTP(rawOtp);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    await prisma.oTPVerification.create({
-      data: {
-        userId: user.id,
-        email: user.email,
-        otpHash,
-        purpose: 'REGISTRATION',
-        deviceFingerprint: deviceInfo.deviceFingerprint,
-        expiresAt,
+      include: {
+        profile: true,
+        preference: true,
       },
     });
-
-    await sendOTPEmail(user.email, rawOtp, 'REGISTRATION');
 
     return {
       userId: user.id,
       email: user.email,
-      requiresVerification: true,
-      message: 'Registration successful. A verification OTP has been sent to your email.',
-      // For smooth local developer experience, also expose devOtp if in dev mode
-      devOtp: ENV.NODE_ENV === 'development' ? rawOtp : undefined,
+      username: user.username,
+      role: user.role,
+      message: 'Registration successful. You can now sign in with your account.',
     };
   }
 
@@ -95,17 +91,17 @@ export class AuthService {
     data: { emailOrUsername: string; password: string },
     deviceInfo: DeviceInfo
   ) {
+    const identifier = data.emailOrUsername.trim();
     const user = await prisma.user.findFirst({
       where: {
         OR: [
-          { email: data.emailOrUsername.toLowerCase() },
-          { username: data.emailOrUsername },
+          { email: identifier.toLowerCase() },
+          { username: identifier },
         ],
       },
       include: {
         profile: true,
         preference: true,
-        trustedDevices: true,
       },
     });
 
@@ -113,7 +109,7 @@ export class AuthService {
       // Record failed attempt
       await prisma.loginHistory.create({
         data: {
-          attemptedEmail: data.emailOrUsername,
+          attemptedEmail: identifier,
           ipAddress: deviceInfo.ipAddress,
           browserName: deviceInfo.browserName,
           browserVersion: deviceInfo.browserVersion,
@@ -127,11 +123,11 @@ export class AuthService {
           failureReason: 'User not found',
         },
       });
-      throw new Error('Invalid email or password.');
+      throw createAuthError('Invalid email or password.', 401);
     }
 
     if (!user.isActive) {
-      throw new Error('This account has been deactivated. Please contact support.');
+      throw createAuthError('This account has been deactivated. Please contact support.', 403);
     }
 
     const isPasswordValid = await comparePassword(data.password, user.passwordHash);
@@ -153,70 +149,7 @@ export class AuthService {
           failureReason: 'Invalid credentials',
         },
       });
-      throw new Error('Invalid email or password.');
-    }
-
-    // Check if device is trusted
-    const isDeviceTrusted = user.trustedDevices.some(
-      (td) => td.deviceFingerprint === deviceInfo.deviceFingerprint
-    );
-
-    // If new / untrusted device, trigger email OTP
-    if (!isDeviceTrusted && user.isEmailVerified) {
-      const rawOtp = generateOTPCode();
-      const otpHash = hashOTP(rawOtp);
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-      await prisma.oTPVerification.create({
-        data: {
-          userId: user.id,
-          email: user.email,
-          otpHash,
-          purpose: 'LOGIN_NEW_DEVICE',
-          deviceFingerprint: deviceInfo.deviceFingerprint,
-          expiresAt,
-        },
-      });
-
-      await sendOTPEmail(user.email, rawOtp, 'LOGIN_NEW_DEVICE');
-
-      return {
-        requiresOtp: true,
-        userId: user.id,
-        email: user.email,
-        purpose: 'LOGIN_NEW_DEVICE',
-        message: 'New device detected. Please verify your identity with the OTP sent to your email.',
-        devOtp: ENV.NODE_ENV === 'development' ? rawOtp : undefined,
-      };
-    }
-
-    // If registered but email not verified yet
-    if (!user.isEmailVerified) {
-      const rawOtp = generateOTPCode();
-      const otpHash = hashOTP(rawOtp);
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-      await prisma.oTPVerification.create({
-        data: {
-          userId: user.id,
-          email: user.email,
-          otpHash,
-          purpose: 'REGISTRATION',
-          deviceFingerprint: deviceInfo.deviceFingerprint,
-          expiresAt,
-        },
-      });
-
-      await sendOTPEmail(user.email, rawOtp, 'REGISTRATION');
-
-      return {
-        requiresOtp: true,
-        userId: user.id,
-        email: user.email,
-        purpose: 'REGISTRATION',
-        message: 'Please verify your email address to complete registration.',
-        devOtp: ENV.NODE_ENV === 'development' ? rawOtp : undefined,
-      };
+      throw createAuthError('Invalid email or password.', 401);
     }
 
     // Determine Theme according to IST login rule:
@@ -245,7 +178,7 @@ export class AuthService {
       },
     });
 
-    // Update or add trusted device
+    // Update or add device record for session security history
     await prisma.trustedDevice.upsert({
       where: {
         userId_deviceFingerprint: {
@@ -290,7 +223,6 @@ export class AuthService {
     });
 
     return {
-      requiresOtp: false,
       accessToken,
       refreshToken,
       user: {
@@ -307,163 +239,96 @@ export class AuthService {
     };
   }
 
-  async verifyOtp(
-    data: { email: string; otp: string; purpose: string },
-    deviceInfo: DeviceInfo
-  ) {
+  async forgotPassword(email: string, deviceInfo: DeviceInfo) {
+    const normalizedEmail = email.toLowerCase().trim();
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+
+    let devOtp: string | undefined;
+    if (user && user.isActive) {
+      const rawOtp = generateOTPCode();
+      const otpHash = hashOTP(rawOtp);
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+      await prisma.oTPVerification.create({
+        data: {
+          userId: user.id,
+          email: user.email,
+          otpHash,
+          purpose: 'PASSWORD_RESET',
+          deviceFingerprint: deviceInfo.deviceFingerprint,
+          expiresAt,
+        },
+      });
+
+      await sendOTPEmail(user.email, rawOtp, 'PASSWORD_RESET');
+      if (ENV.NODE_ENV === 'development') {
+        devOtp = rawOtp;
+      }
+    }
+
+    return {
+      success: true,
+      message: 'If an active account exists with that email, a 6-digit password recovery code has been sent.',
+      devOtp,
+    };
+  }
+
+  async resetPassword(data: { email: string; otp: string; newPassword: string }) {
+    const normalizedEmail = data.email.toLowerCase().trim();
     const record = await prisma.oTPVerification.findFirst({
       where: {
-        email: data.email,
-        purpose: data.purpose,
+        email: normalizedEmail,
+        purpose: 'PASSWORD_RESET',
         isUsed: false,
         expiresAt: { gt: new Date() },
       },
       orderBy: { createdAt: 'desc' },
-      include: { user: { include: { profile: true, preference: true } } },
     });
 
     if (!record) {
-      throw new Error('Invalid or expired OTP. Please request a new code.');
+      throw createAuthError('Invalid or expired recovery code. Please request a new code.', 400);
     }
 
     if (record.attempts >= 5) {
-      throw new Error('Maximum OTP attempts exceeded. Please request a new code.');
+      throw createAuthError('Maximum recovery attempts exceeded. Please request a new code.', 429);
     }
 
-    const isValid = verifyOTPHash(data.otp, record.otpHash);
+    const isValid = verifyOTPHash(data.otp.trim(), record.otpHash);
     if (!isValid) {
       await prisma.oTPVerification.update({
         where: { id: record.id },
         data: { attempts: { increment: 1 } },
       });
-      throw new Error('Invalid OTP code. Please check and try again.');
+      throw createAuthError('Invalid recovery code. Please check and try again.', 400);
     }
 
-    // Mark OTP as used
-    await prisma.oTPVerification.update({
-      where: { id: record.id },
-      data: { isUsed: true },
-    });
+    const newPasswordHash = await hashPassword(data.newPassword);
 
-    if (!record.userId || !record.user) {
-      return { success: true, message: 'OTP verified successfully.' };
-    }
-
-    // Mark email as verified if registration
-    if (data.purpose === 'REGISTRATION') {
-      await prisma.user.update({
-        where: { id: record.userId },
-        data: { isEmailVerified: true },
+    await prisma.$transaction(async (tx) => {
+      await tx.oTPVerification.update({
+        where: { id: record.id },
+        data: { isUsed: true },
       });
-    }
 
-    // Trust this device
-    await prisma.trustedDevice.upsert({
-      where: {
-        userId_deviceFingerprint: {
-          userId: record.userId,
-          deviceFingerprint: deviceInfo.deviceFingerprint,
-        },
-      },
-      create: {
-        userId: record.userId,
-        deviceFingerprint: deviceInfo.deviceFingerprint,
-        browserName: deviceInfo.browserName,
-        browserVersion: deviceInfo.browserVersion,
-        osName: deviceInfo.osName,
-        deviceType: deviceInfo.deviceType,
-      },
-      update: {
-        lastUsedAt: new Date(),
-      },
+      if (record.userId) {
+        await tx.user.update({
+          where: { id: record.userId },
+          data: {
+            passwordHash: newPasswordHash,
+            isEmailVerified: true,
+          },
+        });
+
+        await tx.userSession.updateMany({
+          where: { userId: record.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
     });
-
-    // Record login history
-    await prisma.loginHistory.create({
-      data: {
-        userId: record.userId,
-        attemptedEmail: record.email,
-        ipAddress: deviceInfo.ipAddress,
-        browserName: deviceInfo.browserName,
-        browserVersion: deviceInfo.browserVersion,
-        osName: deviceInfo.osName,
-        deviceType: deviceInfo.deviceType,
-        deviceModel: deviceInfo.deviceModel,
-        city: deviceInfo.city,
-        state: deviceInfo.state,
-        country: deviceInfo.country,
-        isSuccess: true,
-      },
-    });
-
-    const tokenPayload: TokenPayload = {
-      userId: record.user.id,
-      email: record.user.email,
-      username: record.user.username,
-      role: record.user.role,
-    };
-
-    const accessToken = generateAccessToken(tokenPayload);
-    const refreshToken = generateRefreshToken(tokenPayload);
-
-    await prisma.userSession.create({
-      data: {
-        userId: record.user.id,
-        refreshToken,
-        deviceFingerprint: deviceInfo.deviceFingerprint,
-        userAgent: `${deviceInfo.browserName} on ${deviceInfo.osName}`,
-        ipAddress: deviceInfo.ipAddress,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      },
-    });
-
-    let activeTheme = record.user.preference?.theme || 'AUTO';
-    if (activeTheme === 'AUTO') {
-      activeTheme = calculateISTTheme();
-    }
 
     return {
       success: true,
-      accessToken,
-      refreshToken,
-      user: {
-        id: record.user.id,
-        email: record.user.email,
-        username: record.user.username,
-        role: record.user.role,
-        profile: record.user.profile,
-        preference: {
-          ...record.user.preference,
-          activeTheme,
-        },
-      },
-    };
-  }
-
-  async resendOtp(email: string, purpose: string, deviceInfo: DeviceInfo) {
-    const rawOtp = generateOTPCode();
-    const otpHash = hashOTP(rawOtp);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-    const user = await prisma.user.findUnique({ where: { email } });
-
-    await prisma.oTPVerification.create({
-      data: {
-        userId: user?.id,
-        email,
-        otpHash,
-        purpose,
-        deviceFingerprint: deviceInfo.deviceFingerprint,
-        expiresAt,
-      },
-    });
-
-    await sendOTPEmail(email, rawOtp, purpose);
-
-    return {
-      success: true,
-      message: 'A fresh verification code has been sent to your email.',
-      devOtp: ENV.NODE_ENV === 'development' ? rawOtp : undefined,
+      message: 'Your password has been reset successfully. Please sign in with your new password.',
     };
   }
 
@@ -484,7 +349,7 @@ export class AuthService {
     });
 
     if (!session || !session.user || !session.user.isActive) {
-      throw new Error('Session invalid, revoked, or expired. Please sign in again.');
+      throw createAuthError('Session invalid, revoked, or expired. Please sign in again.', 401);
     }
 
     const tokenPayload: TokenPayload = {

@@ -69,8 +69,16 @@ class ApiClient {
       headers,
     });
 
-    // Handle token expiration & automatic refresh
-    if (response.status === 401 && this.getRefreshToken()) {
+    // Handle token expiration & automatic refresh (skip public auth endpoints)
+    const isPublicAuthEndpoint = [
+      '/auth/login',
+      '/auth/register',
+      '/auth/forgot-password',
+      '/auth/reset-password',
+      '/auth/refresh',
+    ].includes(cleanEndpoint);
+
+    if (response.status === 401 && this.getRefreshToken() && !isPublicAuthEndpoint) {
       const refreshToken = this.getRefreshToken();
       try {
         const refreshRes = await fetch(`${BASE_URL}/auth/refresh`, {

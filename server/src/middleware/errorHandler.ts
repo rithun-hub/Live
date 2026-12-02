@@ -11,7 +11,7 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
     }));
     return res.status(400).json({
       success: false,
-      message: 'Validation failed',
+      message: validationIssues[0]?.message || 'Validation failed',
       errors: validationIssues,
     });
   }

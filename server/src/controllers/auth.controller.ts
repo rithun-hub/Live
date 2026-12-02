@@ -4,8 +4,8 @@ import { parseClientInfo } from '../utils/geo';
 import {
   registerSchema,
   loginSchema,
-  verifyOtpSchema,
-  resendOtpSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   refreshTokenSchema,
   updatePreferenceSchema,
 } from '../validators/auth.validator';
@@ -42,11 +42,11 @@ export class AuthController {
     }
   }
 
-  async verifyOtp(req: Request, res: Response, next: NextFunction) {
+  async forgotPassword(req: Request, res: Response, next: NextFunction) {
     try {
-      const validated = verifyOtpSchema.parse(req.body);
+      const validated = forgotPasswordSchema.parse(req.body);
       const deviceInfo = parseClientInfo(req);
-      const result = await authService.verifyOtp(validated, deviceInfo);
+      const result = await authService.forgotPassword(validated.email, deviceInfo);
 
       return res.status(200).json(result);
     } catch (error) {
@@ -54,11 +54,10 @@ export class AuthController {
     }
   }
 
-  async resendOtp(req: Request, res: Response, next: NextFunction) {
+  async resetPassword(req: Request, res: Response, next: NextFunction) {
     try {
-      const validated = resendOtpSchema.parse(req.body);
-      const deviceInfo = parseClientInfo(req);
-      const result = await authService.resendOtp(validated.email, validated.purpose, deviceInfo);
+      const validated = resetPasswordSchema.parse(req.body);
+      const result = await authService.resetPassword(validated);
 
       return res.status(200).json(result);
     } catch (error) {

@@ -19,8 +19,6 @@ export function verifyOTPHash(otp: string, storedHash: string): boolean {
 // Simulated / production email OTP dispatcher
 export async function sendOTPEmail(email: string, otp: string, purpose: string): Promise<void> {
   const purposeDescriptions: Record<string, string> = {
-    REGISTRATION: 'Verify your new LIVE account registration',
-    LOGIN_NEW_DEVICE: 'Authorize login from a new or untrusted device',
     PASSWORD_RESET: 'Reset your LIVE account password',
   };
 
